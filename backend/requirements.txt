@@ -17,3 +17,4 @@ scipy>=1.11
 # Zone Mapping
 shapely>=2.0
 SQLAlchemy>=2.0
+psycopg[binary]>=3.2,<4
