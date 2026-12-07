@@ -1,6 +1,6 @@
 # PlasticNet AI
 
-AI-powered plastic pollution monitoring for Dal Lake, Srinagar. PlasticNet combines a public citizen-reporting portal, real-time semantic segmentation, geographic monitoring zones, private media storage, and an authenticated authority dashboard.
+PlasticNet is a plastic-pollution monitoring project for Dal Lake, Srinagar. It brings citizen reports, image-based plastic segmentation, monitoring zones, private media storage, and an authority dashboard into one application.
 
 **Live application:** https://sitanshusingh01.github.io/plasticnet/  
 **Backend API:** https://plasticnet-backend.onrender.com/api  
@@ -18,7 +18,7 @@ Maintainer: **Sitanshu Singh**
 - [Architecture](#architecture)
 - [Technology stack](#technology-stack)
 - [Repository structure](#repository-structure)
-- [AI dataset and models](#ai-dataset-and-models)
+- [Segmentation dataset and models](#segmentation-dataset-and-models)
 - [How citizen reporting works](#how-citizen-reporting-works)
 - [Admin authentication and report management](#admin-authentication-and-report-management)
 - [Database and file storage](#database-and-file-storage)
@@ -62,7 +62,7 @@ The project focuses on Dal Lake, Srinagar, but the architecture can be adapted t
 | Report media persistence | Private Supabase Storage bucket |
 | Admin login | Environment-configured credentials and signed bearer tokens |
 | Admin report queue | Authenticated API; report status can be updated |
-| Community report feed | Uses the citizen-report API where wired into the page |
+| Community report feed | Public, read-only citizen report endpoint |
 | Dashboard charts, alerts and some analytics | Still use illustrative sample data |
 | Object detection and multi-class classification | Not yet backed by production models/endpoints |
 | PDF/CSV-style dashboard report generation | Some dashboard export flows remain illustrative/mock |
@@ -74,7 +74,7 @@ The frontend deliberately keeps sample dashboard data in one place, src/services
     Public browser
         |
         | React + Vite application
-        | hosted on GitHub Pages
+        | hosted on Vercel (GitHub Pages backup)
         |
         +---- POST /api/segmentation/run
         |         |
@@ -116,7 +116,7 @@ The frontend deliberately keeps sample dashboard data in one place, src/services
 
 The frontend is a React 18 single-page application built with Vite. It uses HashRouter so routes work on GitHub Pages without server-side rewrite configuration. Public pages are available without an admin session. Authority pages are protected by the frontend route guard and call backend endpoints with a bearer token after login.
 
-The API client is centralized in src/services/api.js. Its default API origin is the deployed Render service. The Vite base path is configured for the GitHub Pages repository path in vite.config.js.
+The API client is centralized in src/services/api.js and uses the Render service by default. The Vite base path is selected at build time: Vercel uses `/`, while GitHub Pages uses `/plasticnet/`.
 
 ### Backend
 
@@ -124,11 +124,11 @@ The backend is a Python FastAPI application in the backend directory. It exposes
 
 ### Hosting
 
-- Frontend: GitHub Pages.
+- Frontend: Vercel (primary) and GitHub Pages (backup).
 - Backend: Render Web Service.
 - Relational database: PostgreSQL configured through Supabase and the PLASTICNET_DATABASE_URL connection string.
 - Uploaded media: private Supabase Storage bucket named plastic-reports.
-- Source control and frontend deployment workflow: GitHub and GitHub Actions.
+- Source control: GitHub. GitHub Actions also builds and publishes the GitHub Pages backup.
 
 GitHub Pages is a static frontend host. It does not store report data. Reports are sent to the backend, which stores database records and media in the configured backend services.
 
@@ -191,7 +191,7 @@ GitHub Pages is a static frontend host. It does not store report data. Reports a
 
 Some generated files and local runtime folders may not be present in a fresh checkout until the backend is run.
 
-## AI dataset and models
+## Segmentation dataset and models
 
 The project dataset contains 307 UAV and shoreline survey images of Dal Lake, Srinagar, with 1,760 polygon annotations across six plastic-waste categories:
 
@@ -314,7 +314,7 @@ All application API paths below are relative to the /api prefix.
 | POST | /auth/login | Public | Exchange configured admin credentials for a bearer token |
 | GET | /auth/me | Admin token | Return current admin identity |
 | POST | /citizen-reports | Public | Submit citizen report and upload media |
-| GET | /citizen-reports | Admin token | List persisted citizen reports |
+| GET | /citizen-reports | Admin token | List persisted citizen reports for the authority dashboard |\n| GET | /citizen-reports/public | Public | List privacy-filtered community reports |
 | PATCH | /citizen-reports/{report_id} | Admin token | Update report status |
 
 The API's exact request and response schemas are available in the deployed Swagger UI at https://plasticnet-backend.onrender.com/docs.
@@ -408,7 +408,7 @@ The backend currently uses the Supabase Storage REST API directly for media uplo
        uvicorn app:app --host 0.0.0.0 --port $PORT
 
 7. Add the backend environment variables listed below. Set the PostgreSQL connection string, Supabase URL, service-role key, admin username/password, and JWT signing secret.
-8. Add the frontend origin to PLASTICNET_CORS_ORIGINS. For the current GitHub Pages deployment, the origin is https://sitanshusingh01.github.io.
+8. Add the frontend origin to PLASTICNET_CORS_ORIGINS. For the current deployments, allow https://plasticnet.vercel.app and https://sitanshusingh01.github.io.
 9. Deploy and verify /api/health and /docs.
 10. Submit a test report and verify that its database row and media objects are created.
 
@@ -423,11 +423,11 @@ The repository includes .github/workflows/deploy.yml. On each push to main, GitH
 3. Runs npm run build.
 4. Publishes the dist directory to GitHub Pages.
 
-The Vite base path is /plasticnet/ and should match the repository name when using GitHub Pages project hosting. HashRouter is used for client-side routing.
+The Vite base path is selected automatically: `/` on Vercel and `/plasticnet/` on GitHub Pages. HashRouter handles client-side routes on both hosts.
 
 To deploy from scratch, enable GitHub Pages for the repository and select GitHub Actions as the build/deployment source. Push to main and check the Actions tab for the deployment result.
 
-If you move the frontend to another domain or hosting provider, update the Vite base path if needed and add the new site origin to PLASTICNET_CORS_ORIGINS on Render. A different frontend host does not replace the backend, database, or Storage configuration.
+If you use another frontend domain, add its origin to PLASTICNET_CORS_ORIGINS on Render. The frontend host does not replace the Render API, Supabase database, or Storage bucket.
 
 ## Environment variables
 
@@ -461,7 +461,7 @@ A VITE_ variable is embedded in the public browser bundle. Never place passwords
 - Never commit .env files or secret values.
 - Use a strong, unique admin password and a randomly generated JWT secret of at least 32 characters.
 - Rotate any secret that has been accidentally exposed.
-- The citizen report submission endpoint is public by design; protect it operationally with upload limits, monitoring, and abuse controls before a high-volume public launch.
+- Citizen report submission and the public community feed are accessible without an admin login. Keep upload limits, monitoring, and abuse controls in place.
 - Admin report listing and status changes require a valid bearer token.
 - Signed media URLs are temporary and expire after one hour.
 - Configure CORS to allow only the frontend origins that need API access.
