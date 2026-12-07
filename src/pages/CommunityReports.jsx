@@ -4,7 +4,7 @@ import { Download, FileVideo, ImageOff, MapPin } from 'lucide-react'
 import PublicHeader from '../components/layout/PublicHeader.jsx'
 import ZoneBadge from '../components/common/ZoneBadge.jsx'
 import Loader from '../components/common/Loader.jsx'
-import { getCitizenReports } from '../services/api.js'
+import { getPublicCitizenReports } from '../services/api.js'
 import { formatRelativeTime, formatClockTime, formatShortDate } from '../utils/format.js'
 
 function downloadBlob(content, filename, type) {
@@ -48,9 +48,14 @@ function exportJson(reports) {
 
 export default function CommunityReports() {
   const [reports, setReports] = useState(null)
+  const [loadError, setLoadError] = useState('')
 
   useEffect(() => {
-    getCitizenReports().then(setReports)
+    let active = true
+    getPublicCitizenReports()
+      .then((data) => { if (active) setReports(Array.isArray(data) ? data : []) })
+      .catch(() => { if (active) setLoadError('Community reports could not be loaded. Please refresh and try again.') })
+    return () => { active = false }
   }, [])
 
   return (
@@ -93,8 +98,12 @@ export default function CommunityReports() {
         )}
 
         <div className="mt-6 space-y-4">
-          {!reports ? (
+          {!reports && !loadError ? (
             <Loader label="Loading community reports" />
+          ) : loadError ? (
+            <p role="alert" className="rounded-md border border-border bg-surface p-4 text-sm text-ink-muted dark:border-night-border dark:bg-night-surface dark:text-night-ink-muted">{loadError}</p>
+          ) : reports.length === 0 ? (
+            <p className="rounded-md border border-border bg-surface p-4 text-sm text-ink-muted dark:border-night-border dark:bg-night-surface dark:text-night-ink-muted">No community reports have been submitted yet.</p>
           ) : (
             reports.map((report) => (
               <div
@@ -135,23 +144,14 @@ export default function CommunityReports() {
 
                   <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-faint dark:text-night-ink-faint">
                     <span>
-                      {formatShortDate(report.uploadedAt)}, {formatClockTime(report.uploadedAt)} ({report.timezone})
+                      {formatShortDate(report.uploadedAt)}, {formatClockTime(report.uploadedAt)}
                     </span>
                     <span>{formatRelativeTime(report.uploadedAt)}</span>
                   </div>
 
                   <div className="mt-1.5 flex items-start gap-1.5 text-xs text-ink-faint dark:text-night-ink-faint">
                     <MapPin size={12} className="mt-0.5 shrink-0" />
-                    <span>
-                      {report.locationName || 'Location name unavailable'}
-                      {typeof report.latitude === 'number' && (
-                        <span className="num">
-                          {' '}
-                          &middot; {report.latitude.toFixed(4)}, {report.longitude.toFixed(4)}
-                          {report.gpsAccuracy ? ` (±${report.gpsAccuracy}m)` : ''}
-                        </span>
-                      )}
-                    </span>
+                    <span>{report.locationName || (report.zone ? `Zone ${report.zone}` : 'Location not shared')}</span>
                   </div>
 
                   {report.wasteCategorySummary?.length > 0 && (
@@ -167,7 +167,7 @@ export default function CommunityReports() {
                     </div>
                   )}
 
-                  <p className="mt-3 text-xs text-ink-faint dark:text-night-ink-faint">Reported by {report.submittedBy}</p>
+                  <p className="mt-3 text-xs text-ink-faint dark:text-night-ink-faint">Submitted by a community member</p>
                 </div>
               </div>
             ))
