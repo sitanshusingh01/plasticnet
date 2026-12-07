@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from database import get_session
 from db_models import CitizenReport
+from routes.auth import get_current_admin
 
 logger = logging.getLogger("plasticnet.routes.citizen_reports")
 router = APIRouter()
@@ -179,13 +180,13 @@ def create_citizen_report(
 
 
 @router.get("/citizen-reports")
-def list_citizen_reports(session: Session = Depends(get_session)):
+def list_citizen_reports(session: Session = Depends(get_session), admin=Depends(get_current_admin)):
     reports = session.query(CitizenReport).order_by(CitizenReport.submitted_at.desc()).limit(500).all()
     return [_serialize(report) for report in reports]
 
 
 @router.patch("/citizen-reports/{report_id}")
-def change_citizen_report_status(report_id: str, body: dict, session: Session = Depends(get_session)):
+def change_citizen_report_status(report_id: str, body: dict, session: Session = Depends(get_session), admin=Depends(get_current_admin)):
     status = body.get("reportStatus")
     if status not in {"submitted", "under_review", "in_progress", "resolved", "rejected"}:
         raise HTTPException(status_code=400, detail="Invalid report status.")
