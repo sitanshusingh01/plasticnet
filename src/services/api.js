@@ -46,6 +46,12 @@ const client = axios.create({
   timeout: 120000
 })
 
+client.interceptors.request.use((config) => {
+  const token = sessionStorage.getItem('plasticnet_admin_token')
+  if (token) config.headers.Authorization = `Bearer ${token}`
+  return config
+})
+
 function delay(data, ms = 380) {
   return new Promise((resolve) => setTimeout(() => resolve(data), ms))
 }
@@ -59,15 +65,14 @@ let citizenReportStore = [...citizenReports]
 let reportSequence = citizenReportStore.length
 
 export async function login(email, password) {
-  if (USE_MOCK_DASHBOARD) {
-    return delay({
-      token: 'mock-token-8f2c',
-      user: { ...currentUser, email }
-    }, 600)
-  }
-  // POST /auth/login
   const { data } = await client.post('/auth/login', { email, password })
+  sessionStorage.setItem('plasticnet_admin_token', data.token)
   return data
+}
+
+export function logout() {
+  sessionStorage.removeItem('plasticnet_admin_token')
+  sessionStorage.removeItem('plasticnet_session')
 }
 
 export async function getDashboardStats() {
