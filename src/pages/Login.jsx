@@ -91,17 +91,17 @@ export default function Login() {
           <form onSubmit={handleSubmit} className="mt-7 space-y-4">
             <div>
               <label htmlFor="email" className="mb-1.5 block text-sm font-medium text-ink">
-                Email address
+                Admin username
               </label>
               <div className="relative">
                 <Mail size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint" />
                 <input
                   id="email"
-                  type="email"
-                  autoComplete="email"
+                  type="text"
+                  autoComplete="username"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  placeholder="you@nitsri.ac.in"
+                  placeholder="Enter admin username"
                   className="w-full rounded-sm border border-border bg-surface py-2.5 pl-9 pr-3 text-sm text-ink placeholder:text-ink-faint focus:border-primary focus:outline-none"
                 />
               </div>
