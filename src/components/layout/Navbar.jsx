@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Bell, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun } from 'lucide-react'
 import { useDashboard } from '../../hooks/useDashboard.js'
-import { getLiveAlerts } from '../../services/api.js'
+import { getLiveAlerts, logout } from '../../services/api.js'
 
 const dateFormatter = new Intl.DateTimeFormat('en-IN', {
   weekday: 'short',
@@ -28,6 +28,7 @@ export default function Navbar({ onOpenMobileNav }) {
   }, [])
 
   function handleLogout() {
+    logout()
     dispatch({ type: 'LOGOUT' })
     navigate('/login')
   }
