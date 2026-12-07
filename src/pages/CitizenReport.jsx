@@ -162,9 +162,9 @@ export default function CitizenReport() {
 
     const result = await submitCitizenReport({
       reportId,
+      mediaFile: file,
       zone: zoneName,
       mediaType,
-      mediaPreviewUrl: previewUrl,
       description: description || 'Plastic waste spotted, no additional notes provided',
       submittedBy: reporterName || 'Anonymous',
       severity: analysis?.severity || 'unknown',
