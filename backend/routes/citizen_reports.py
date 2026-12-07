@@ -185,6 +185,26 @@ def list_citizen_reports(session: Session = Depends(get_session), admin=Depends(
     return [_serialize(report) for report in reports]
 
 
+@router.get("/citizen-reports/public")
+def list_public_citizen_reports(session: Session = Depends(get_session)):
+    """Return a privacy-filtered, read-only feed for the public community page."""
+    reports = session.query(CitizenReport).order_by(CitizenReport.submitted_at.desc()).limit(100).all()
+    return [
+        {
+            "reportId": report.report_id,
+            "mediaType": report.media_type,
+            "mediaPreviewUrl": _signed_url(report.original_image_path),
+            "description": report.description,
+            "reportStatus": report.report_status,
+            "severity": report.severity,
+            "zone": report.zone,
+            "locationName": report.location_name,
+            "uploadedAt": report.submitted_at.isoformat() if report.submitted_at else None,
+        }
+        for report in reports
+    ]
+
+
 @router.patch("/citizen-reports/{report_id}")
 def change_citizen_report_status(report_id: str, body: dict, session: Session = Depends(get_session), admin=Depends(get_current_admin)):
     status = body.get("reportStatus")
