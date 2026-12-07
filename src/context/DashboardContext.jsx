@@ -2,7 +2,7 @@ import { createContext, useEffect, useReducer } from 'react'
 import { currentUser } from '../data/mockData'
 
 const initialState = {
-  isAuthenticated: sessionStorage.getItem('plasticnet_session') === 'active',
+  isAuthenticated: Boolean(sessionStorage.getItem('plasticnet_admin_token')),
   user: currentUser,
   theme: 'light',
   sidebarCollapsed: false
@@ -37,6 +37,7 @@ export function DashboardProvider({ children }) {
       sessionStorage.setItem('plasticnet_session', 'active')
     } else {
       sessionStorage.removeItem('plasticnet_session')
+      sessionStorage.removeItem('plasticnet_admin_token')
     }
   }, [state.isAuthenticated])
 
