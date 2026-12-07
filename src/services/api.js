@@ -148,8 +148,6 @@ export async function getRecentReports() {
 }
 
 export async function getCitizenReports() {
-  if (USE_MOCK_DASHBOARD) return delay([...citizenReportStore].sort((a, b) => new Date(b.uploadedAt) - new Date(a.uploadedAt)), 300)
-  // GET /citizen-reports
   const { data } = await client.get('/citizen-reports')
   return data
 }
@@ -162,22 +160,44 @@ export async function getCitizenReports() {
 // use the same id it already sent to /api/zones/assign, so a report and
 // its zone log entry share one reference.
 export async function submitCitizenReport(report) {
-  if (USE_MOCK_DASHBOARD) {
-    reportSequence += 1
-    const reportId = `CR-${500 + reportSequence}`
-    const uploadedAt = new Date().toISOString()
-    const record = {
-      reportId,
-      filename: buildReportFilename(reportId, report.mediaType, uploadedAt),
-      reportStatus: 'submitted',
-      uploadedAt,
-      ...report
-    }
-    citizenReportStore = [record, ...citizenReportStore]
-    return delay(record, 500)
+  const form = new FormData()
+  const fields = {
+    reportId: report.reportId,
+    mediaType: report.mediaType,
+    description: report.description,
+    submittedBy: report.submittedBy || 'Anonymous',
+    severity: report.severity || 'unknown',
+    latitude: report.latitude,
+    longitude: report.longitude,
+    gpsAccuracy: report.gpsAccuracy ?? '',
+    locationName: report.locationName || '',
+    timezone: report.timezone || '',
+    zone: report.zone || '',
+    aiPrediction: JSON.stringify(report.aiPrediction || {}),
+    segmentationResult: JSON.stringify(report.segmentationResult || {}),
+    detectionResult: JSON.stringify(report.detectionResult || {}),
+    classificationResult: JSON.stringify(report.classificationResult || {})
   }
-  // POST /citizen-reports (multipart, media file plus the fields below)
-  const { data } = await client.post('/citizen-reports', report)
+  Object.entries(fields).forEach(([key, value]) => form.append(key, String(value)))
+  if (!report.mediaFile) throw new Error('Please select a photo or video before submitting.')
+  form.append('media', report.mediaFile, report.mediaFile.name)
+
+  async function appendOutput(url, field, filename) {
+    if (!url) return
+    try {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error('Could not retrieve AI output')
+      const blob = await response.blob()
+      form.append(field, blob, filename)
+    } catch (error) {
+      console.warn(`Skipping optional ${field} upload:`, error)
+    }
+  }
+  await Promise.all([
+    appendOutput(report.segmentationResult?.maskUrl, 'aiMask', 'mask.png'),
+    appendOutput(report.segmentationResult?.overlayUrl, 'aiOverlay', 'overlay.png')
+  ])
+  const { data } = await client.post('/citizen-reports', form)
   return data
 }
 
@@ -185,20 +205,7 @@ export async function submitCitizenReport(report) {
 // both read from the same store, so a resolved report shows up as
 // resolved everywhere on the very next fetch, no separate sync step.
 export async function updateReportStatus(reportId, reportStatus) {
-  // Keeps the zone's pending/resolved counters accurate. Best effort and
-  // fire-and-forget: the zones backend only tracks pending vs resolved
-  // (not the frontend's five-stage status), and a report that was never
-  // zone-assigned (seed data, or submitted before Zone Mapping existed)
-  // is a documented no-op there, not an error worth surfacing here.
-  syncZoneReportStatus(reportId, reportStatus === 'resolved' ? 'resolved' : 'pending')
-
-  if (USE_MOCK_DASHBOARD) {
-    citizenReportStore = citizenReportStore.map((report) =>
-      report.reportId === reportId ? { ...report, reportStatus } : report
-    )
-    return delay(citizenReportStore.find((report) => report.reportId === reportId), 300)
-  }
-  // PATCH /citizen-reports/:id
+  await syncZoneReportStatus(reportId, reportStatus === 'resolved' ? 'resolved' : 'pending')
   const { data } = await client.patch(`/citizen-reports/${reportId}`, { reportStatus })
   return data
 }
