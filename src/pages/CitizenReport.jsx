@@ -160,7 +160,8 @@ export default function CitizenReport() {
       // from submitting a report.
     }
 
-    const result = await submitCitizenReport({
+    try {
+      const result = await submitCitizenReport({
       reportId,
       mediaFile: file,
       zone: zoneName,
@@ -181,9 +182,13 @@ export default function CitizenReport() {
         : { status: 'unavailable', maskUrl: null },
       detectionResult: { status: 'pending_backend', boundingBoxes: [] },
       classificationResult: { status: 'pending_backend', categories: [] }
-    })
-    setSubmitted(result)
-    setSubmitStatus('complete')
+      })
+      setSubmitted(result)
+      setSubmitStatus('complete')
+    } catch (error) {
+      setAnalysisError(error.message || 'Could not submit your report. Please try again.')
+      setSubmitStatus('idle')
+    }
   }
 
   function resetForm() {
