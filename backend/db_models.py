@@ -73,3 +73,37 @@ class RiskOverride(Base):
     created_at = Column(DateTime, nullable=False, default=utcnow)
 
     zone = relationship("Zone", back_populates="overrides")
+
+
+"""Persistent citizen reports stored in Supabase PostgreSQL."""
+
+from datetime import datetime, timezone
+from sqlalchemy import Column, String, Float, DateTime, Text, JSON
+
+from database import Base
+
+
+class CitizenReport(Base):
+    __tablename__ = "citizen_reports"
+
+    report_id = Column(String, primary_key=True)
+    reporter_name = Column(String, nullable=False, default="Anonymous")
+    description = Column(Text, nullable=False)
+    media_type = Column(String, nullable=False)
+    original_image_path = Column(Text)
+    ai_mask_path = Column(Text)
+    ai_overlay_path = Column(Text)
+    report_status = Column(String, nullable=False, default="submitted")
+    severity = Column(String, nullable=False, default="unknown")
+    zone = Column(String)
+    latitude = Column(Float, nullable=False)
+    longitude = Column(Float, nullable=False)
+    gps_accuracy = Column(Float)
+    location_name = Column(Text)
+    timezone = Column(String)
+    ai_prediction = Column(JSON, nullable=False, default=dict)
+    segmentation_result = Column(JSON, nullable=False, default=dict)
+    detection_result = Column(JSON, nullable=False, default=dict)
+    classification_result = Column(JSON, nullable=False, default=dict)
+    submitted_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+    updated_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
