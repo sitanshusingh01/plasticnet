@@ -79,7 +79,7 @@ def admin_login(body: LoginRequest):
         "token": _make_token(username),
         "tokenType": "bearer",
         "expiresIn": TOKEN_TTL_SECONDS,
-        "user": {"name": "PlasticNet Administrator", "role": "Administrator", "email": username},
+        "user": {"name": "PlasticNet Administrator", "role": "Administrator", "email": username, "initials": "PA"},
     }
 
 
