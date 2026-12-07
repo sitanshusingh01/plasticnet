@@ -2,7 +2,8 @@
 
 PlasticNet is a plastic-pollution monitoring project for Dal Lake, Srinagar. It brings citizen reports, image-based plastic segmentation, monitoring zones, private media storage, and an authority dashboard into one application.
 
-**Live application:** https://sitanshusingh01.github.io/plasticnet/  
+**Live application (Vercel):** https://plasticnet.vercel.app/  
+**GitHub Pages backup:** https://sitanshusingh01.github.io/plasticnet/  
 **Backend API:** https://plasticnet-backend.onrender.com/api  
 **Interactive API documentation:** https://plasticnet-backend.onrender.com/docs  
 **Repository:** https://github.com/sitanshusingh01/plasticnet
