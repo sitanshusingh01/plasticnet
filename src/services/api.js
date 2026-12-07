@@ -157,6 +157,13 @@ export async function getCitizenReports() {
   return data
 }
 
+// Public community feed: read-only and intentionally excludes reporter identity,
+// exact GPS coordinates, and private AI analysis fields.
+export async function getPublicCitizenReports() {
+  const { data } = await client.get('/citizen-reports/public')
+  return data
+}
+
 // Builds the full report record client side today. Once report persistence
 // exists on the backend, the server assigns reportId and filename instead
 // and this becomes a straightforward POST with the media file attached.
