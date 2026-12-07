@@ -1,248 +1,519 @@
 # PlasticNet AI
 
-AI powered plastic pollution monitoring for Dal Lake, pairing a public reporting tool with an authority dashboard, backed by a deployed deep learning segmentation service that analyses every uploaded photo in real time.
+AI-powered plastic pollution monitoring for Dal Lake, Srinagar. PlasticNet combines a public citizen-reporting portal, real-time semantic segmentation, geographic monitoring zones, private media storage, and an authenticated authority dashboard.
 
-**Live application:** https://sitanshusingh01.github.io/plasticnet/
-**Inference API:** https://plasticnet-backend.onrender.com/api
-**Interactive API docs (Swagger):** https://plasticnet-backend.onrender.com/docs
+**Live application:** https://sitanshusingh01.github.io/plasticnet/  
+**Backend API:** https://plasticnet-backend.onrender.com/api  
+**Interactive API documentation:** https://plasticnet-backend.onrender.com/docs  
+**Repository:** https://github.com/sitanshusingh01/plasticnet
 
-Author: **Sitanshu Singh**
+Maintainer: **Sitanshu Singh**
 
 ---
 
-## Project Overview
+## Contents
 
-PlasticNet AI is a full-stack environmental monitoring platform. Members of the public photograph plastic pollution, attach a location, and submit a report in a couple of minutes. Every photo is analysed on upload by a trained semantic segmentation model that returns a pixel-level plastic mask, a visual overlay, the plastic coverage percentage, and a count of distinct plastic regions. An authority team reviews incoming reports on a dashboard, tracks their status from submitted through to resolved, and runs the same segmentation tooling on manually uploaded survey frames.
+- [Project overview](#project-overview)
+- [Features and implementation status](#features-and-implementation-status)
+- [Architecture](#architecture)
+- [Technology stack](#technology-stack)
+- [Repository structure](#repository-structure)
+- [AI dataset and models](#ai-dataset-and-models)
+- [How citizen reporting works](#how-citizen-reporting-works)
+- [Admin authentication and report management](#admin-authentication-and-report-management)
+- [Database and file storage](#database-and-file-storage)
+- [API reference](#api-reference)
+- [Run locally from scratch](#run-locally-from-scratch)
+- [Configure Supabase](#configure-supabase)
+- [Deploy to Render](#deploy-to-render)
+- [Deploy the frontend](#deploy-the-frontend)
+- [Environment variables](#environment-variables)
+- [Security notes](#security-notes)
+- [Troubleshooting](#troubleshooting)
+- [Known limitations and future work](#known-limitations-and-future-work)
 
-The system has three cooperating parts: a React single-page application, a FastAPI inference service running the trained models, and the pipeline of trained segmentation networks themselves.
+## Project overview
 
-## Problem Statement
+Plastic pollution monitoring often depends on manual shoreline surveys. Observations can remain in spreadsheets, lack precise location information, and take time to reach the teams responsible for cleanup.
 
-Plastic pollution in urban water bodies is usually tracked by hand. A survey team walks a shoreline, photographs what it finds, and the results end up in a spreadsheet. The process is slow, depends entirely on whoever happens to be surveying that week, and the data rarely reaches anyone outside the team that collected it. There is no fast path from "a resident notices plastic collecting at the water's edge" to "the responsible team knows about it, with a location and a quantified severity estimate."
+PlasticNet provides a shared workflow:
 
-PlasticNet AI shortens that loop. Reporting takes minutes and requires no training. Quantification is automatic and consistent, because the same model measures every image the same way. And the results land in one shared dashboard instead of scattered spreadsheets.
+1. A member of the public uploads a photograph or video and shares the location of the pollution.
+2. For images, the backend can run a trained semantic-segmentation model and return a pixel-level plastic mask, overlay, coverage percentage, and connected-region count.
+3. The citizen report, location, analysis metadata, and media references are saved by the backend.
+4. Authorized administrators review reports in a central queue and update their status.
+5. Monitoring zones provide geographic context and aggregate reporting information.
 
-## System Architecture
+The project focuses on Dal Lake, Srinagar, but the architecture can be adapted to other monitored locations by replacing the zone GeoJSON and retraining or configuring the model for the target dataset.
 
-```
-                       Browser (React SPA on GitHub Pages)
-                                      |
-              multipart POST /api/segmentation/run  (axios)
-                                      |
-                    FastAPI inference service (Render)
-                                      |
-        preprocess -> Fast-SCNN forward pass -> postprocess
-                                      |
-       JSON response: coverage, object count, statistics,
-            mask PNG URL, overlay PNG URL (/outputs/...)
-                                      |
-              Browser renders real mask and overlay images
-```
+## Features and implementation status
 
-The frontend is fully static and deployed to GitHub Pages by GitHub Actions on every push to `main`. The backend is a persistent Python process on Render that loads the active model once at startup, runs a warmup pass, and then serves predictions. Cross-origin requests from the Pages origin are explicitly allowed by the backend's CORS configuration.
+| Feature | Current implementation |
+|---|---|
+| Public reporting portal | Implemented in the React application |
+| Photo upload and preview | Implemented |
+| Video report upload | Supported by the citizen-report endpoint; AI segmentation is image-based |
+| Device geolocation | Browser geolocation with manual map selection fallback |
+| Reverse geocoding | OpenStreetMap Nominatim |
+| Live AI segmentation | FastAPI backend and deployed Fast-SCNN ONNX model |
+| Segmentation mask and overlay | Generated by the backend and returned to the frontend |
+| Monitoring zones | GeoJSON boundaries and backend point-in-polygon assignment |
+| Citizen report persistence | Backend database model; configure PostgreSQL through Supabase |
+| Report media persistence | Private Supabase Storage bucket |
+| Admin login | Environment-configured credentials and signed bearer tokens |
+| Admin report queue | Authenticated API; report status can be updated |
+| Community report feed | Uses the citizen-report API where wired into the page |
+| Dashboard charts, alerts and some analytics | Still use illustrative sample data |
+| Object detection and multi-class classification | Not yet backed by production models/endpoints |
+| PDF/CSV-style dashboard report generation | Some dashboard export flows remain illustrative/mock |
 
-Segmentation predictions are always real: the frontend displays only values returned by the backend and never fabricates coverage numbers, object counts, masks, or overlays. Zone Mapping is real too: monitoring zone boundaries, point-in-polygon report assignment, and risk colouring all come from the backend's own database, not from anything computed in the browser. Other dashboard analytics (trend charts, alerts) are illustrative sample data until their backend endpoints exist; that boundary lives in exactly one file, `src/services/api.js`, and is clearly marked there.
+The frontend deliberately keeps sample dashboard data in one place, src/services/api.js. Do not interpret sample charts, alerts, detection results, or generated dashboard summaries as live measurements. The citizen report submission and review endpoints, admin login, segmentation, and zone endpoints are separate live backend capabilities.
 
-## Folder Structure
+## Architecture
 
-```
-src/
-  components/   Reusable UI pieces: cards, tables, badges, upload widgets,
-                the Leaflet location map
-  pages/        One file per route: home, login, citizen report, community
-                reports, dashboard overview, segmentation, detection,
-                classification, reports queue, zone mapping
-  layouts/      Wraps authenticated pages with the sidebar and navbar
-  services/     api.js — the single file that talks to the backend and the
-                only file allowed to import sample data
-  hooks/        Small reusable hooks (useDashboard)
-  utils/        Formatting helpers, the geolocation wrapper, filename
-                generation
-  data/         mockData.js — sample data for dashboard modules whose
-                backend endpoints don't exist yet
-  context/      Auth, theme and sidebar state
-  routes/       Route definitions and the auth guard
-public/         Static assets served as-is
-backend/
-  app.py        FastAPI app: CORS, /outputs static mount, startup warmup,
-                zone database init and GeoJSON load
-  config.py     Model registry, ACTIVE_MODEL switch, class names/colours
-  settings.py   Upload limits, CORS origins, output retention
-  schemas.py    Pydantic response contracts
-  database.py   SQLAlchemy engine/session (SQLite by default)
-  db_models.py  Zone / ZoneReportLog / RiskOverride ORM models
-  routes/       POST /segmentation/run, GET /segmentation/models,
-                the six Zone Mapping endpoints
-  services/     Model loading/caching, preprocess, inference orchestration,
-                postprocess, mask/overlay rendering, output cleanup,
-                zone_service.py (point-in-polygon, risk scoring, stats)
-  models/       The four segmentation architectures
-  scripts/      generate_zones.py (boundary -> zone polygons), export_onnx.py
-  data/         dal_lake_zones.geojson (zone geometry, single source of
-                truth), dal_lake_boundary.geojson (real, India-WRIS sourced)
-  weights/      Trained checkpoints (tracked in git, ~77 MB total)
-```
+    Public browser
+        |
+        | React + Vite application
+        | hosted on GitHub Pages
+        |
+        +---- POST /api/segmentation/run
+        |         |
+        |         v
+        |    FastAPI on Render
+        |         |
+        |         v
+        |    Image validation and preprocessing
+        |         |
+        |         v
+        |    Fast-SCNN ONNX inference
+        |         |
+        |         v
+        |    Mask, overlay and segmentation statistics
+        |
+        +---- POST /api/citizen-reports
+        |         |
+        |         v
+        |    FastAPI report service
+        |         |
+        |         +---- Private Supabase Storage
+        |         |       original media, mask, overlay
+        |         |
+        |         +---- PostgreSQL citizen_reports table
+        |
+        +---- POST /api/auth/login
+        |         |
+        |         v
+        |    Signed admin bearer token
+        |
+        +---- Authenticated GET/PATCH /api/citizen-reports
+        |
+        +---- /api/zones endpoints
+                  |
+                  v
+             Zone database and GeoJSON
 
-## Frontend
+### Frontend
 
-React 18 with Vite. Routing uses `HashRouter`, which works on GitHub Pages without any server-side rewrite rules. The public portal (report form, community feed) needs no login; the authority dashboard sits behind a session guard.
+The frontend is a React 18 single-page application built with Vite. It uses HashRouter so routes work on GitHub Pages without server-side rewrite configuration. Public pages are available without an admin session. Authority pages are protected by the frontend route guard and call backend endpoints with a bearer token after login.
 
-When a user selects a photo on the report page, or clicks **Run AI** on the Segmentation page, the app builds a `FormData` body, POSTs it to the backend, shows a loading state, and renders the returned mask and overlay images along with the coverage percentage, object count, largest region size, processing time, model name, and per-class pixel breakdown. The mask can be downloaded as a PNG.
+The API client is centralized in src/services/api.js. Its default API origin is the deployed Render service. The Vite base path is configured for the GitHub Pages repository path in vite.config.js.
 
-Because the backend runs on a Render instance that sleeps when idle, the first request after a quiet period can take up to a minute. The frontend handles this: the request timeout is 120 seconds, a failure consistent with a cold start (no response, timeout, or a 502/503/504 from Render's proxy) triggers exactly one automatic retry, and the loading message tells the user the server is waking up. Permanent errors (unsupported file, oversized image, server error) surface the backend's own human-readable message directly in the UI.
+### Backend
 
-## Backend
+The backend is a Python FastAPI application in the backend directory. It exposes the inference, zone, authentication, and citizen-report routes. The active segmentation model is loaded at service startup and warmed up before normal requests are served.
 
-A FastAPI service (see `backend/README.md` for full detail). At startup it loads the model selected by `PLASTICNET_ACTIVE_MODEL` (default `fastscnn`), moves it to GPU if available, and runs one dummy forward pass so the first real upload isn't the slow one. Uploads are validated (type, size, decodability), resized to the training resolution of 720×1280, normalised, and passed through the network. Logits are upsampled back to the original image resolution before the argmax, the binary mask is analysed with connected-component labelling for region statistics, and colour mask and transparent overlay PNGs are written to `/outputs`, which is served statically and cleaned hourly.
+### Hosting
 
-Four trained binary segmentation checkpoints ship in the repository and are swappable with a single config value: Fast-SCNN (default, 4.7 MB), ENet (1.65 MB), BiSeNetV2 (20 MB), and MobileNetV2Seg (53.7 MB). All four classify each pixel as plastic or background.
+- Frontend: GitHub Pages.
+- Backend: Render Web Service.
+- Relational database: PostgreSQL configured through Supabase and the PLASTICNET_DATABASE_URL connection string.
+- Uploaded media: private Supabase Storage bucket named plastic-reports.
+- Source control and frontend deployment workflow: GitHub and GitHub Actions.
 
-## Technology Stack
+GitHub Pages is a static frontend host. It does not store report data. Reports are sent to the backend, which stores database records and media in the configured backend services.
 
-**Frontend:** React 18, Vite, Tailwind CSS, React Router, Recharts, Leaflet + OpenStreetMap, axios, lucide-react.
-**Backend:** Python 3, FastAPI, Uvicorn, PyTorch, torchvision, Pillow, NumPy, SciPy, Shapely, SQLAlchemy.
-**Models:** Fast-SCNN, BiSeNetV2, ENet, MobileNetV2Seg — binary plastic/background semantic segmentation.
-**Zone Mapping:** Shapely (point-in-polygon, geometry), SQLAlchemy + SQLite (zone stats and report history).
-**Annotation:** Roboflow, COCO instance segmentation format.
-**Hosting:** GitHub Pages (frontend), Render (backend), GitHub Actions (CI/CD).
+## Technology stack
 
-## Dataset
+**Frontend:** React 18, Vite, Tailwind CSS, React Router, Axios, Recharts, Leaflet, React-Leaflet, Lucide React.
 
-The models are trained on a dataset built specifically for this project: 307 UAV and shoreline survey images of Dal Lake, Srinagar, carrying 1,760 polygon annotations across six plastic waste classes (bottle, cap, wrapper, polythene, shoe, foam), annotated in Roboflow and stored in COCO instance segmentation format. The deployed checkpoint generation is trained for the binary plastic-vs-background task; the six-class annotations support future multi-class training.
+**Backend:** Python 3, FastAPI, Uvicorn, Pydantic, SQLAlchemy, psycopg.
 
-## Segmentation Pipeline
+**Machine learning and image processing:** PyTorch, torchvision, ONNX Runtime, Pillow, NumPy, SciPy.
 
-1. **Upload validation** — content type and extension checked against JPG/PNG/WEBP; empty and oversized (>15 MB) files rejected before decoding; the image is fully decoded to catch truncated files, converted to RGB, and rejected if smaller than 32×32.
-2. **Preprocessing** — bilinear resize to 720×1280, scale to [0,1], ImageNet mean/std normalisation, converted to a (1, 3, H, W) float32 tensor.
-3. **Inference** — a single forward pass through the cached model under `torch.no_grad()`.
-4. **Postprocessing** — logits are bilinearly upsampled to the original resolution *before* the argmax so interpolation stays meaningful; pixel counts, coverage percentage, and per-class breakdown are computed; connected-component labelling of the plastic mask yields the region count and largest region size.
-5. **Rendering** — a colour mask PNG and a transparent overlay PNG (plastic regions blended at 45% over the original) are written to `/outputs` and their URLs returned.
+**Geospatial processing:** Shapely, GeoJSON, Leaflet, OpenStreetMap.
 
-`objectsFound` counts distinct contiguous plastic regions, not individually classified objects — these are semantic segmentation models, not instance detectors.
+**Persistence and hosting:** Supabase PostgreSQL, Supabase Storage, Render, GitHub Pages, GitHub Actions.
 
-## Zone Mapping
+**Annotation workflow:** Roboflow and COCO instance-segmentation annotation format.
 
-Dal Lake is divided into monitoring zones (a GeoJSON boundary partitioned into ~28 polygons, see `backend/README.md` for how). Every citizen report is assigned to a zone automatically by its coordinates — a real point-in-polygon lookup, not a dropdown — and each zone tracks its own report count, average coverage, and a risk colour computed from that history. The frontend never calculates a colour or a coordinate; it renders exactly what `GET /api/zones` returns.
+## Repository structure
 
-**Current status**: the zone boundary is real, sourced from India-WRIS (Ministry of Jal Shakti) via the [india-geodata](https://github.com/yashveeeeeeer/india-geodata) open catalog, not hand-approximated. The rest of the pipeline (database, point-in-polygon assignment, risk scoring, the map UI, authority overrides) is real and tested. See `backend/README.md`'s "Zone Mapping" section for the full detail, including the boundary's exact provenance and why SQLite here doesn't survive a Render redeploy yet.
+    plasticnet/
+    ├── .github/
+    │   └── workflows/
+    │       └── deploy.yml           # GitHub Pages build and deployment
+    ├── public/                      # Static frontend assets
+    ├── src/
+    │   ├── components/              # Reusable UI components and maps
+    │   ├── context/                 # Authentication, theme and sidebar state
+    │   ├── data/                    # Clearly marked sample dashboard data
+    │   ├── hooks/                   # Shared React hooks
+    │   ├── layouts/                 # Authenticated page layouts
+    │   ├── pages/                   # Public and authority pages
+    │   ├── routes/                  # Route definitions and guards
+    │   ├── services/
+    │   │   └── api.js               # Central frontend API client
+    │   └── utils/                   # Geolocation and formatting helpers
+    ├── backend/
+    │   ├── app.py                   # FastAPI entry point and router setup
+    │   ├── config.py                # Model registry and active model
+    │   ├── settings.py              # Runtime settings and CORS
+    │   ├── schemas.py               # API response contracts
+    │   ├── database.py              # SQLAlchemy engine and sessions
+    │   ├── db_models.py             # Zone and citizen-report ORM models
+    │   ├── routes/
+    │   │   ├── predict.py           # Segmentation endpoints
+    │   │   ├── zones.py              # Zone Mapping endpoints
+    │   │   ├── auth.py               # Admin login and token validation
+    │   │   └── citizen_reports.py    # Report persistence and Storage
+    │   ├── services/                # Inference, preprocessing and zone logic
+    │   ├── models/                  # Segmentation model architectures
+    │   ├── scripts/                 # Zone generation and ONNX export
+    │   ├── data/                    # Dal Lake GeoJSON data
+    │   ├── weights/                 # Trained model checkpoints/exports
+    │   ├── outputs/                 # Temporary generated mask/overlay files
+    │   └── requirements.txt         # Python dependencies
+    ├── index.html
+    ├── package.json
+    ├── package-lock.json
+    ├── vite.config.js
+    └── README.md
 
-## API Endpoints
+Some generated files and local runtime folders may not be present in a fresh checkout until the backend is run.
 
-| Method | Path | Purpose |
+## AI dataset and models
+
+The project dataset contains 307 UAV and shoreline survey images of Dal Lake, Srinagar, with 1,760 polygon annotations across six plastic-waste categories:
+
+- Bottle
+- Cap
+- Wrapper
+- Polythene
+- Shoe
+- Foam
+
+The annotations were prepared in Roboflow using a COCO-compatible format. The deployed model checkpoints currently perform binary semantic segmentation: plastic versus background. The six annotation categories are useful for future multi-class training, but the deployed binary models do not provide reliable per-category predictions.
+
+Four model architectures are included in the project:
+
+- Fast-SCNN — active/default model and deployed ONNX inference path.
+- ENet.
+- BiSeNetV2.
+- MobileNetV2Seg.
+
+The active model is selected through PLASTICNET_ACTIVE_MODEL. The non-default models may require their corresponding compatible checkpoints or ONNX export to be available.
+
+### Segmentation pipeline
+
+1. Validate the uploaded image's type, extension, size, and decodability.
+2. Convert the image to RGB and resize it to the model input resolution of 720 × 1280.
+3. Scale pixel values and apply ImageNet mean/std normalization.
+4. Run inference using the cached model.
+5. Resize logits to the original image dimensions before taking the class argmax.
+6. Calculate plastic pixel count, background pixel count, plastic coverage percentage, and connected components.
+7. Render a color mask and a transparent overlay.
+8. Return the prediction metadata and output URLs to the frontend.
+
+The current upload validation for AI segmentation accepts JPG, JPEG, PNG, and WEBP images, with a default maximum size of 15 MB. Citizen-report media uploads have a separate backend limit of 50 MB per uploaded file.
+
+The objectsFound value represents connected plastic regions in a semantic mask. It is not a count of individually detected physical objects.
+
+## How citizen reporting works
+
+1. A visitor opens the public Report page.
+2. They select an image or video, add a description and optional reporter name, and share their location. If browser location permission is unavailable, they can select a point manually on the map.
+3. For an image, the frontend calls POST /api/segmentation/run and displays the real returned analysis. If AI analysis fails, the UI allows the user to submit the report for later review.
+4. The frontend attempts POST /api/zones/assign. This is best-effort: a zone assignment failure should not prevent a citizen from submitting a report.
+5. The frontend sends the media, report metadata, and optional AI mask/overlay files to POST /api/citizen-reports.
+6. The backend uploads media files to the private plastic-reports bucket, saves the report record in PostgreSQL, and returns the report reference.
+7. An administrator signs in and retrieves reports from the protected report queue.
+
+Each report stores its ID, reporter name, description, media type, private Storage object paths, status, severity, zone, coordinates, GPS accuracy, location name, timezone, analysis JSON, and timestamps.
+
+The backend returns time-limited signed URLs for authorized report-media viewing. The Storage bucket should remain private.
+
+## Admin authentication and report management
+
+Admin credentials are configured on the backend through environment variables. The login endpoint compares the submitted username and password with the configured values and returns a signed bearer token.
+
+- Token algorithm: HMAC SHA-256 (HS256).
+- Token lifetime: 8 hours.
+- Signing secret: JWT_SECRET_KEY; use a randomly generated secret of at least 32 characters.
+- Credential variables: ADMIN_USERNAME and ADMIN_PASSWORD.
+- Protected routes validate the bearer token before returning the citizen report queue or changing report status.
+
+The frontend stores the returned admin token in sessionStorage and sends it in the Authorization header for subsequent API calls. Signing out removes the token from the browser session.
+
+This is a single-admin environment-configured authentication design, not a full user-management system. Use a unique, strong admin password and signing secret. Rotate any credential that may have been exposed.
+
+## Database and file storage
+
+### PostgreSQL
+
+The backend uses SQLAlchemy and the PLASTICNET_DATABASE_URL environment variable. In production, configure this to point to the Supabase PostgreSQL database. The citizen_reports table stores report metadata and references to Storage objects. Zone Mapping also uses SQLAlchemy models for zones, zone report logs, and risk overrides.
+
+If PLASTICNET_DATABASE_URL is not configured, the code falls back to a local SQLite database. That is useful for local development, but a local SQLite file on an ephemeral Render filesystem is not durable across service replacement or redeployment. Use managed PostgreSQL for production persistence.
+
+The Supabase project should contain the citizen_reports table with these fields:
+
+| Column | Purpose |
+|---|---|
+| report_id | Primary key and public report reference |
+| reporter_name | Name or Anonymous |
+| description | User-provided report description |
+| media_type | image or video |
+| original_image_path | Private Storage path for original media |
+| ai_mask_path | Private Storage path for generated mask |
+| ai_overlay_path | Private Storage path for generated overlay |
+| report_status | submitted, under_review, in_progress, resolved, rejected |
+| severity | low, moderate, high, unknown |
+| zone | Assigned monitoring zone, when available |
+| latitude, longitude | Report coordinates |
+| gps_accuracy | Browser-reported location accuracy |
+| location_name | Reverse-geocoded or user-selected location label |
+| timezone | Device timezone |
+| ai_prediction | JSON prediction summary |
+| segmentation_result | JSON segmentation metadata |
+| detection_result | JSON detection metadata |
+| classification_result | JSON classification metadata |
+| submitted_at, updated_at | Creation and update timestamps |
+
+The table should have RLS enabled. The deployed backend should use a database connection with the required table privileges. Do not put database credentials in frontend environment variables.
+
+### Supabase Storage
+
+Create a private Storage bucket named plastic-reports. The backend uploads files through the Supabase Storage API using SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. The service-role key is a server-side secret and must never be committed to Git or included in a Vite variable.
+
+The backend stores object paths in PostgreSQL and creates signed URLs when serializing reports. Signed URLs expire after one hour. Keep the bucket private; do not solve access problems by making citizen media public.
+
+## API reference
+
+All application API paths below are relative to the /api prefix.
+
+| Method | Endpoint | Access | Purpose |
+|---|---|---|---|
+| GET | /health | Public | Backend and active-model health |
+| POST | /segmentation/run | Public | Run image segmentation; multipart field: file |
+| GET | /segmentation/models | Public | List available segmentation models |
+| GET | /zones | Public | GeoJSON zone boundaries and aggregate stats |
+| GET | /zones/{zoneId} | Public | Zone details |
+| GET | /zones/{zoneId}/reports | Public | Zone report history |
+| POST | /zones/assign | Public | Assign coordinates to a monitoring zone |
+| PATCH | /zones/{zoneId}/risk | Backend-defined | Authority risk override |
+| PATCH | /zones/reports/{reportRef}/status | Backend-defined | Synchronize zone report status |
+| POST | /auth/login | Public | Exchange configured admin credentials for a bearer token |
+| GET | /auth/me | Admin token | Return current admin identity |
+| POST | /citizen-reports | Public | Submit citizen report and upload media |
+| GET | /citizen-reports | Admin token | List persisted citizen reports |
+| PATCH | /citizen-reports/{report_id} | Admin token | Update report status |
+
+The API's exact request and response schemas are available in the deployed Swagger UI at https://plasticnet-backend.onrender.com/docs.
+
+A successful segmentation response includes the job ID, active model, coverage percentage, plastic/background pixel counts, connected-region count, processing time, image dimensions, mask URL, overlay URL, and explanatory metadata.
+
+## Run locally from scratch
+
+### Prerequisites
+
+- Git
+- Node.js 20 or later and npm
+- Python 3.10 or later
+- A Supabase project for durable report persistence and media storage
+- Optional: a local PostgreSQL database if you do not want to use a development Supabase project
+
+### 1. Clone the repository
+
+    git clone https://github.com/sitanshusingh01/plasticnet.git
+    cd plasticnet
+
+### 2. Install frontend dependencies
+
+    npm ci
+
+Create a frontend .env file in the repository root if you want to use a local backend:
+
+    VITE_API_BASE_URL=http://localhost:8000/api
+
+The frontend otherwise uses the deployed Render API as its default. Never put server-side secrets in this file or in variables prefixed with VITE_.
+
+Start the frontend:
+
+    npm run dev
+
+Vite normally serves the application at http://localhost:5173.
+
+### 3. Install backend dependencies
+
+    cd backend
+    python -m venv .venv
+
+Activate the environment:
+
+    # macOS / Linux
+    source .venv/bin/activate
+
+    # Windows PowerShell
+    .venv\Scripts\Activate.ps1
+
+Install the packages:
+
+    pip install -r requirements.txt
+
+Start the API:
+
+    uvicorn app:app --reload --host 0.0.0.0 --port 8000
+
+The API health endpoint is http://localhost:8000/api/health and Swagger is http://localhost:8000/docs.
+
+If the model uses ONNX Runtime, ensure the corresponding model file is present in the repository's configured weights location. The alternative model registry entries may require additional checkpoints or ONNX exports.
+
+### 4. Configure backend environment variables
+
+Set the variables listed in the Environment variables section in your shell, deployment dashboard, or a local backend .env loader if one is added to the project. Do not assume a .env file is automatically loaded by Uvicorn; export the variables in your shell or use a local environment manager.
+
+For local work, use a development Supabase project or local PostgreSQL. Do not use production credentials in a shared or public development environment.
+
+## Configure Supabase
+
+1. Create a Supabase project.
+2. Open the project's database connection settings and obtain a PostgreSQL connection string compatible with SQLAlchemy and the installed psycopg v3 driver. Set it as PLASTICNET_DATABASE_URL on the backend.
+3. Create a Storage bucket named plastic-reports and make sure it is private.
+4. Create the citizen_reports table with the columns listed above. The table definition must use report_id as the primary key, numeric types for coordinates and accuracy, JSON/JSONB fields for the four analysis objects, and timezone-aware timestamps.
+5. Enable Row Level Security on citizen_reports. Do not grant anonymous browser users direct access to report rows. The backend uses its server-side database connection for database operations.
+6. In the Supabase project's API settings, copy the project URL into SUPABASE_URL and the server-side service_role secret into SUPABASE_SERVICE_ROLE_KEY.
+7. Add these values only to the backend's environment configuration.
+8. Verify the backend can connect to PostgreSQL and upload to the private Storage bucket.
+
+The backend currently uses the Supabase Storage REST API directly for media upload and signed URL creation. The service-role key is used only by the backend. Never use the anon/publishable key for this server-side Storage operation.
+
+## Deploy to Render
+
+1. Push the project to GitHub.
+2. In Render, create a Web Service connected to the repository.
+3. Set the Root Directory to backend.
+4. Use the Python runtime.
+5. Install command: pip install -r requirements.txt
+6. Start command:
+
+       uvicorn app:app --host 0.0.0.0 --port $PORT
+
+7. Add the backend environment variables listed below. Set the PostgreSQL connection string, Supabase URL, service-role key, admin username/password, and JWT signing secret.
+8. Add the frontend origin to PLASTICNET_CORS_ORIGINS. For the current GitHub Pages deployment, the origin is https://sitanshusingh01.github.io.
+9. Deploy and verify /api/health and /docs.
+10. Submit a test report and verify that its database row and media objects are created.
+
+The current deployed backend URL is https://plasticnet-backend.onrender.com. On a free or sleeping instance, the first request after inactivity can take longer while Render starts the service and the model loads. The frontend allows a long request timeout and retries once for common cold-start failures.
+
+## Deploy the frontend
+
+The repository includes .github/workflows/deploy.yml. On each push to main, GitHub Actions:
+
+1. Checks out the repository.
+2. Installs Node.js and npm dependencies.
+3. Runs npm run build.
+4. Publishes the dist directory to GitHub Pages.
+
+The Vite base path is /plasticnet/ and should match the repository name when using GitHub Pages project hosting. HashRouter is used for client-side routing.
+
+To deploy from scratch, enable GitHub Pages for the repository and select GitHub Actions as the build/deployment source. Push to main and check the Actions tab for the deployment result.
+
+If you move the frontend to another domain or hosting provider, update the Vite base path if needed and add the new site origin to PLASTICNET_CORS_ORIGINS on Render. A different frontend host does not replace the backend, database, or Storage configuration.
+
+## Environment variables
+
+Configure these on the backend service in Render or in the local backend process. Never add the secrets to the frontend.
+
+| Variable | Required | Description |
 |---|---|---|
-| POST | `/api/segmentation/run` | Multipart upload (field `file`), returns the full prediction JSON |
-| GET | `/api/segmentation/models` | Lists registered models and which is active |
-| GET | `/api/health` | `{"status": "ok", "activeModel": "...", "modelLoaded": true}` |
-| GET | `/outputs/{name}.png` | Generated mask and overlay images (retained ~1 hour) |
-| GET | `/api/zones` | GeoJSON of every monitoring zone with live stats |
-| GET | `/api/zones/{zoneId}` | One zone's detail, including trend and latest report |
-| GET | `/api/zones/{zoneId}/reports` | Every report logged against that zone |
-| POST | `/api/zones/assign` | Point-in-polygon zone assignment for a new report |
-| PATCH | `/api/zones/{zoneId}/risk` | Authority manual risk override |
-| PATCH | `/api/zones/reports/{reportRef}/status` | Syncs a zone's pending/resolved counts |
+| ADMIN_USERNAME | Yes for admin login | Admin login username/email |
+| ADMIN_PASSWORD | Yes for admin login | Strong admin password |
+| JWT_SECRET_KEY | Yes for admin login | Random signing secret, at least 32 characters |
+| SUPABASE_URL | Yes for report media | Supabase project URL |
+| SUPABASE_SERVICE_ROLE_KEY | Yes for report media | Server-side service_role secret; never expose publicly |
+| PLASTICNET_DATABASE_URL | Yes for durable production reports | SQLAlchemy-compatible PostgreSQL connection string using psycopg |
+| PLASTICNET_ACTIVE_MODEL | No | Model registry key; defaults to fastscnn |
+| PLASTICNET_CORS_ORIGINS | No | Comma-separated allowed browser origins |
+| PLASTICNET_MAX_UPLOAD_MB | No | AI segmentation image limit; defaults to 15 MB |
+| PLASTICNET_OUTPUT_RETENTION_SECONDS | No | Temporary inference output retention; defaults to 3600 seconds |
 
-A successful prediction returns `jobId`, `status`, `filename`, `model`, `coveragePercent`, `plasticPixels`, `backgroundPixels`, `totalPixels`, `objectsFound`, `largestRegionPixels`, `processingTime`, `imageWidth`, `imageHeight`, `maskUrl`, `overlayUrl`, a per-class `classes` array, and an explanatory `note`. Errors use FastAPI's native shape, `{"detail": "human readable message"}`, with status 400 (bad upload), 413 (too large), 422 (malformed request), 503 (model unavailable), or 500. Zone Mapping endpoints follow the same error shape; see `backend/README.md` for their specific status codes.
+Frontend build variable:
 
-## Environment Variables
+| Variable | Description |
+|---|---|
+| VITE_API_BASE_URL | Backend API base URL, defaults to https://plasticnet-backend.onrender.com/api |
 
-**Frontend (build time, see `.env.example`):**
+A VITE_ variable is embedded in the public browser bundle. Never place passwords, database URLs, JWT secrets, or Supabase service-role keys in a VITE_ variable.
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `VITE_API_BASE_URL` | `https://plasticnet-backend.onrender.com/api` | Backend API base URL, must end in `/api` |
+## Security notes
 
-**Backend (runtime):**
-
-| Variable | Default | Meaning |
-|---|---|---|
-| `PLASTICNET_ACTIVE_MODEL` | `fastscnn` | Which registered model to serve (`fastscnn`, `mobilenet`, `bisenet`, `enet`) |
-| `PLASTICNET_CORS_ORIGINS` | localhost + GitHub Pages origin | Comma-separated list of allowed origins |
-| `PLASTICNET_MAX_UPLOAD_MB` | `15` | Upload size limit |
-| `PLASTICNET_OUTPUT_RETENTION_SECONDS` | `3600` | How long generated PNGs are kept |
-| `PLASTICNET_DATABASE_URL` | `sqlite:///data/plasticnet.db` | Zone Mapping's database. Point this at a managed Postgres instance to survive Render redeploys |
-
-## Local Development
-
-Frontend:
-
-```bash
-git clone https://github.com/sitanshusingh01/plasticnet.git
-cd plasticnet
-npm install
-npm run dev
-```
-
-Runs at `http://localhost:5173` and talks to the deployed Render backend by default. To point it at a local backend instead, create a `.env` file with `VITE_API_BASE_URL=http://localhost:8000/api`.
-
-Backend:
-
-```bash
-cd backend
-python3 -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn app:app --host 0.0.0.0 --port 8000
-```
-
-Health check at `http://localhost:8000/api/health`, interactive docs at `http://localhost:8000/docs`. The authority login accepts any email and password; there is no real authentication yet.
-
-Production build:
-
-```bash
-npm run build
-npm run preview
-```
-
-## Production Deployment
-
-### GitHub Pages
-
-Every push to `main` triggers `.github/workflows/deploy.yml`, which installs dependencies with `npm ci`, builds the app, and publishes `dist/` to GitHub Pages. `vite.config.js` sets `base: '/plasticnet/'` to match the repository path, and `HashRouter` keeps deep links working on static hosting. No manual step is involved.
-
-### Render
-
-The backend runs as a Render web service from the `backend/` directory of this repository. The service installs `requirements.txt`, then starts Uvicorn bound to Render's assigned port:
-
-```bash
-uvicorn app:app --host 0.0.0.0 --port $PORT
-```
-
-The trained weights are tracked in git, so a fresh deploy has everything it needs. Give the service at least 1–2 GB of RAM; PyTorch's base footprint plus a loaded model is significant. On plans that sleep when idle, the first request after a quiet period pays the cold-start cost (container boot, model load, warmup) — the frontend is built to absorb this with a long timeout and one automatic retry.
-
-If the frontend is ever served from a new origin, add it to `PLASTICNET_CORS_ORIGINS` on the Render service.
+- Keep the Supabase Storage bucket private.
+- Keep SUPABASE_SERVICE_ROLE_KEY, PLASTICNET_DATABASE_URL, ADMIN_PASSWORD, and JWT_SECRET_KEY on the backend only.
+- Never commit .env files or secret values.
+- Use a strong, unique admin password and a randomly generated JWT secret of at least 32 characters.
+- Rotate any secret that has been accidentally exposed.
+- The citizen report submission endpoint is public by design; protect it operationally with upload limits, monitoring, and abuse controls before a high-volume public launch.
+- Admin report listing and status changes require a valid bearer token.
+- Signed media URLs are temporary and expire after one hour.
+- Configure CORS to allow only the frontend origins that need API access.
 
 ## Troubleshooting
 
-**The first analysis takes a long time or seems stuck.** The Render instance was asleep. The frontend waits up to two minutes and retries once automatically; the run completes as soon as the server is warm. Subsequent runs take around a second.
+**The AI backend does not respond.**  
+Open https://plasticnet-backend.onrender.com/api/health. If the service is waking from inactivity, wait for it to start. Check the Render logs if the health endpoint remains unavailable.
 
-**"Could not reach the AI backend."** Check `https://plasticnet-backend.onrender.com/api/health` in a browser. If it returns `{"status": "ok", ...}` the backend is fine and the problem is local connectivity; if it doesn't load, check the Render dashboard for the service state.
+**The first segmentation request is slow.**  
+A sleeping Render service may need to start, load the model, and run warmup. The frontend allows up to 120 seconds and retries once for likely cold-start errors.
 
-**Mask or overlay image fails to load a while after a run.** Generated PNGs are retained for about an hour and then cleaned up. Run the analysis again.
+**Segmentation works but citizen report submission fails.**  
+Check the Render logs for POST /api/citizen-reports. Verify PLASTICNET_DATABASE_URL, SUPABASE_URL, and SUPABASE_SERVICE_ROLE_KEY. Confirm the service-role key belongs to the same Supabase project as SUPABASE_URL, and confirm the plastic-reports bucket exists and is private. Never paste the key into an issue or chat.
 
-**Browser console shows a CORS error.** The frontend origin isn't in the backend's allowed list. Add it via `PLASTICNET_CORS_ORIGINS` on Render and redeploy.
+**Supabase Storage returns an authorization error.**  
+Recheck the backend's service-role secret in Supabase API settings and update the Render environment variable. Save and redeploy. Do not use the anon/publishable key.
 
-**"Unsupported file type" on upload.** Only JPG, PNG and WEBP images are accepted, up to 15 MB.
+**The admin report queue returns 401.**  
+Sign in again. The bearer token expires after eight hours and is stored in sessionStorage for the current browser session. Also verify ADMIN_USERNAME, ADMIN_PASSWORD, and JWT_SECRET_KEY on the backend.
 
-**Local `npm run dev` can't reach a local backend.** Confirm the backend is running on port 8000 and your `.env` contains `VITE_API_BASE_URL=http://localhost:8000/api`, then restart the dev server — Vite reads env files at startup.
+**The report is saved but media previews do not load.**  
+The backend creates one-hour signed URLs. Refresh the report list to request fresh URLs. Verify the Storage bucket and service-role permissions.
 
-## Future Scope
+**The report is not visible after a redeploy.**  
+Verify PLASTICNET_DATABASE_URL points to the intended managed PostgreSQL database. The SQLite fallback is local and is not durable on an ephemeral Render filesystem.
 
-- Multi-class model training for a real per-category breakdown (bottle, cap, wrapper, polythene, shoe, foam); the current checkpoints are binary
-- A detection model for individual object counting; the Detection page currently shows illustrative output until one exists
-- A managed Postgres database on Render, replacing SQLite for Zone Mapping (currently wiped on redeploy, see `backend/README.md`) and eventually the report store too
-- Live dashboard analytics fed by stored detections rather than sample data
-- Real authentication for the authority dashboard
-- A pollution density heatmap layer on top of Zone Mapping's now-real boundary data
-- Authority workflow actions: assigning reports to field teams, attaching cleanup photos
+**The browser shows a CORS error.**  
+Add the exact frontend origin (scheme and host, without a page path) to PLASTICNET_CORS_ORIGINS on Render and redeploy.
+
+**The zone assignment endpoint returns an error.**  
+Zone assignment is currently best-effort in the citizen form. Check the request payload and the backend zone logs. A failed zone assignment should not stop the report submission.
+
+**An old mask or overlay URL no longer works.**  
+Temporary inference output files are cleaned up after the configured retention period. Citizen-report media is stored separately in private Supabase Storage.
+
+## Known limitations and future work
+
+- Replace remaining illustrative dashboard charts, alerts, and summary exports with real database-backed analytics.
+- Train and deploy a true multi-class segmentation model for the six annotated plastic categories.
+- Train and deploy an object-detection model for individual object counts and bounding boxes.
+- Add stronger public submission abuse protection, rate limiting, and moderation.
+- Add admin user management, password hashing/rotation workflow, and audit logging for all report actions.
+- Add cleanup-team assignment, field-work tracking, and before/after cleanup media.
+- Add automated database migrations and documented backup/restore procedures.
+- Add tests for report upload, database persistence, signed media URLs, authentication, and status transitions.
+- Improve zone assignment reliability and synchronize citizen-report records with zone statistics consistently.
 
 ## Contribution
 
-Open an issue describing the change before sending a pull request, particularly for anything touching `src/services/api.js` or the backend response schema — the frontend renders whatever the API returns, so the contract between them is the one thing that must stay consistent.
+Open an issue describing the proposed change before submitting a pull request. Changes to API response schemas should be coordinated with src/services/api.js and the corresponding frontend pages.
 
 ## License
 
-Released under the MIT License, see [LICENSE](./LICENSE).
-
-```
-Copyright (c) 2026 Sitanshu Singh
-```
+Released under the MIT License. See LICENSE.
