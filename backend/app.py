@@ -22,6 +22,7 @@ from services.image_utils import cleanup_expired_outputs
 from routes.predict import router as predict_router
 from routes.zones import router as zones_router
 from routes.citizen_reports import router as citizen_reports_router
+from routes.auth import router as auth_router
 from database import init_db, SessionLocal
 from services.zone_service import load_zones_from_geojson
 
@@ -76,6 +77,7 @@ app.mount("/outputs", StaticFiles(directory=str(OUTPUTS_DIR)), name="outputs")
 app.include_router(predict_router, prefix="/api")
 app.include_router(zones_router, prefix="/api")
 app.include_router(citizen_reports_router, prefix="/api")
+app.include_router(auth_router, prefix="/api")
 
 
 @app.get("/api/health")
