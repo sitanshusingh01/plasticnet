@@ -178,7 +178,9 @@ export async function submitCitizenReport(report) {
     detectionResult: JSON.stringify(report.detectionResult || {}),
     classificationResult: JSON.stringify(report.classificationResult || {})
   }
-  Object.entries(fields).forEach(([key, value]) => form.append(key, String(value)))
+  Object.entries(fields).forEach(([key, value]) => {
+    if (value !== '' && value !== null && value !== undefined) form.append(key, String(value))
+  })
   if (!report.mediaFile) throw new Error('Please select a photo or video before submitting.')
   form.append('media', report.mediaFile, report.mediaFile.name)
 
